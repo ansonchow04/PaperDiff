@@ -17,6 +17,12 @@
 /.dotnet/
 /.tools/
 
+# Python tooling used only for fixture generation
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
 # OS/editor noise
 Thumbs.db
 Desktop.ini
