@@ -1,0 +1,59 @@
+name: Feature request
+description: 提出有明确使用场景的功能建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PaperDiff 是本地、确定性的 DOCX 对比工具。请优先描述**科研写作/审稿场景**和可验证的验收标准。
+        涉及 LLM、联网、账号或数据库的方案通常不符合本项目当前范围。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 你正在比较什么类型的论文/文档？现有功能哪里不够？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 描述希望用户看到/操作什么，而不只是实现细节。
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 可验证的验收标准
+      description: 例如对某个测试文档应识别出什么、导出应包含什么。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 区域
+      options:
+        - 差异算法/对齐
+        - DOCX 元素支持
+        - 原生 Track Changes
+        - 报告导出
+        - GUI/交互
+        - 性能
+        - CLI
+        - 文档/工程
+        - 其他
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: 约束确认
+      options:
+        - label: 方案保持完全本地运行，不需要联网/API Key/LLM。
+          required: true
+        - label: 不修改或覆盖源文档，不引入后台常驻服务。
+          required: true

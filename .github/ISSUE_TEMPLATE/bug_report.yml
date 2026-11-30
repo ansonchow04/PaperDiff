@@ -1,0 +1,90 @@
+name: Bug report
+description: 报告可复现的软件缺陷（请先脱敏测试文档）
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **请勿上传真实未发表论文、个人信息或包含密钥的文档。**
+        请提供最小化、脱敏的 `.docx` 复现文件；如果无法提供，请写清楚生成步骤。
+        安全问题请按仓库根目录的 `SECURITY.md` 私密报告，不要发公开 issue。
+
+  - type: input
+    id: version
+    attributes:
+      label: PaperDiff version
+      description: 例如 0.1.0，或源码 commit / tag
+      placeholder: "0.1.0 / v0.1.0 / commit"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 23H2 / 10.0.22631"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题区域
+      options:
+        - DOCX 解析/导入
+        - 段落对齐/差异准确性
+        - 表格
+        - 图片/公式/脚注/域
+        - 原生 Track Changes 导出
+        - 报告导出
+        - GUI/导航/主题
+        - 性能/内存/启动
+        - 构建/CI
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 越具体越好；说明旧版/新版文档如何产生或脱敏。
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 看到 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 如有错误弹窗/错误代码/崩溃日志，请粘贴相关片段。
+    validations:
+      required: true
+
+  - type: textarea
+    id: limitations
+    attributes:
+      label: 覆盖提示与限制
+      description: 是否在界面/报告中出现了“有限支持/未参与比较”的提示？请列出。
+      placeholder: "覆盖提示、导出校验结果、文档元素列表..."
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私确认
+      options:
+        - label: 我确认附件/内容已脱敏，不包含真实未发表论文、个人信息或密钥。
+          required: true
+        - label: 这是普通 bug，不是未公开的安全漏洞。
+          required: true

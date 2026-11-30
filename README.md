@@ -2,7 +2,15 @@
 
 面向科研人员的轻量级 Windows 学术论文 Word（`.docx`）版本对比工具。
 
+> **English** — PaperDiff is a local-first Windows desktop app for comparing revisions of academic
+> Word documents. It combines deterministic paragraph alignment with word/character-level Myers diff
+> (no LLM), never uploads documents, and can export native Word Track Changes without requiring Word.
+> The project is an early MVP; see [Known limitations](#已知限制如实说明) and
+> [docs/TESTING.md](docs/TESTING.md) for verified coverage.
+
 PaperDiff 完全在本地运行：不上传文档、不登录、不调用 API、不使用 LLM、不发送遥测。核心比较结果由确定性的段落对齐和词/字符级 Myers 差异算法产生；源文件以只读方式打开，程序从不会保存或覆盖原始文档。
+
+**项目状态：** 0.1.0 MVP / MIT License / Windows 11 x64 / 32 个自动化测试通过。
 
 ![PaperDiff 深色模式：目录、修改列表与双栏差异](docs/screenshots/paper-changes-dark.png)
 
@@ -225,6 +233,14 @@ PaperDiff.Cli.exe benchmark old.docx new.docx --iterations 5
 
 调研项目 [WinMerge](https://github.com/WinMerge/winmerge) 为 GPLv2，本项目只参考其交互理念，未复制其代码。其余参考项目与许可证评估见 [docs/RESEARCH.md](docs/RESEARCH.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
+## 参与贡献与安全
+
+- 开发、测试、提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 社区行为规范见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+- 安全问题请按 [SECURITY.md](SECURITY.md) 私密报告，不要在公开 issue 披露利用细节。
+- 版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 请不要在公开 issue 中上传真实未发表论文、个人信息或密钥；请提供最小化脱敏复现文件。
+
 ## 许可证
 
-PaperDiff 源码采用 MIT License，见 [LICENSE](LICENSE)。第三方组件保留各自许可证。
+PaperDiff 源码、文档、测试夹具与截图采用 MIT License，除非文件内另有说明，见 [LICENSE](LICENSE)。第三方组件保留各自许可证，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
