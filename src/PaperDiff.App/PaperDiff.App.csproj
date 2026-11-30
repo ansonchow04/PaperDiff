@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\PaperDiff.Core\PaperDiff.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>PaperDiff</AssemblyName>
+    <RootNamespace>PaperDiff.App</RootNamespace>
+    <ApplicationIcon>Assets\PaperDiff.ico</ApplicationIcon>
+    <Product>PaperDiff</Product>
+    <Description>轻量级学术论文 Word 版本对比工具</Description>
+    <Version>0.1.0</Version>
+    <FileVersion>0.1.0.0</FileVersion>
+    <Company>PaperDiff</Company>
+    <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredCompilation>true</TieredCompilation>
+    <TieredCompilationQuickStartupJit>true</TieredCompilationQuickStartupJit>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\PaperDiff.ico" />
+  </ItemGroup>
+
+</Project>

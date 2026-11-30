@@ -1,0 +1,18 @@
+* text=auto
+
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.docx binary
+*.docm binary
+*.dotx binary
+*.dotm binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.dll binary
+*.exe binary
+*.nupkg binary
+*.zip binary

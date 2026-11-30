@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PaperDiff.App/PaperDiff.App.csproj" />
+    <Project Path="src/PaperDiff.Cli/PaperDiff.Cli.csproj" />
+    <Project Path="src/PaperDiff.Core/PaperDiff.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PaperDiff.Tests/PaperDiff.Tests.csproj" />
+  </Folder>
+</Solution>

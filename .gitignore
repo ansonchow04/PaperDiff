@@ -1,0 +1,22 @@
+# Build outputs
+**/bin/
+**/obj/
+/dist/
+/artifacts/
+/TestResults/
+.vs/
+.idea/
+*.user
+*.suo
+*.pdb
+*.tmp
+*.log
+
+# Local SDK and research/probe tooling
+/.dotnet/
+/.tools/
+
+# OS/editor noise
+Thumbs.db
+Desktop.ini
+.DS_Store
