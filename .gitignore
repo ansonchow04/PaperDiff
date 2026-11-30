@@ -3,7 +3,8 @@
 **/obj/
 /dist/
 /artifacts/
-/TestResults/
+**/TestResults/
+*.trx
 .vs/
 .idea/
 *.user
