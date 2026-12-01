@@ -145,4 +145,46 @@ public sealed class TextDiffTests
         Assert.Contains(diff.OldTokens, t => t.Kind == DiffTokenKind.ObjectChanged);
         Assert.Contains(diff.NewTokens, t => t.Kind == DiffTokenKind.ObjectChanged);
     }
+
+    [Fact]
+    public void ImageResizeIsDetectedEvenWhenImageBytesAreEqual()
+    {
+        static ParagraphBlock ImageParagraph(double width, double height)
+        {
+            var paragraph = Paragraph("[图片]");
+            paragraph.Text = "\uFFFC";
+            paragraph.Objects =
+            [
+                new InlineObject
+                {
+                    Kind = InlineObjectKind.Image,
+                    Hash = "same-image",
+                    DisplayLabel = "[图片]",
+                    TextOffset = 0,
+                    Images =
+                    [
+                        new InlineImageData
+                        {
+                            Bytes = new byte[] { 1, 2, 3 },
+                            ContentType = "image/png",
+                            Hash = "same-image",
+                            DisplayWidthPx = width,
+                            DisplayHeightPx = height
+                        }
+                    ]
+                }
+            ];
+            paragraph.Spans = [new TextRunSpan { Start = 0, Text = "\uFFFC", Format = TextFormat.Default }];
+            return paragraph;
+        }
+
+        var diff = new TextDiffEngine().BuildParagraphDiff(
+            ImageParagraph(320, 180),
+            ImageParagraph(480, 270),
+            new ComparisonOptions());
+
+        Assert.NotNull(diff);
+        Assert.Contains(diff.OldTokens, t => t.Kind == DiffTokenKind.ObjectChanged && t.ObjectSizeChanged);
+        Assert.Contains(diff.NewTokens, t => t.Kind == DiffTokenKind.ObjectChanged && t.ObjectSizeChanged);
+    }
 }

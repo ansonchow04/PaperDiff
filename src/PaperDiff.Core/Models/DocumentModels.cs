@@ -47,6 +47,13 @@ public enum FieldKind
     Other
 }
 
+public enum TableVerticalMerge
+{
+    None,
+    Restart,
+    Continue
+}
+
 public enum IssueLevel
 {
     Info,
@@ -141,6 +148,7 @@ public sealed class ParagraphBlock : DocumentBlock
     public string? NumberingSignature { get; set; }
     public bool IsBoldLikely { get; set; }
     public string? CaptionLabel { get; set; }
+    public string TextAlignment { get; set; } = "Left";
 
     public TextFormat FormatAt(int offset)
     {
@@ -159,9 +167,21 @@ public sealed class TableBlock : DocumentBlock
 {
     public override BlockKind Kind => BlockKind.Table;
     public List<TableRowModel> Rows { get; set; } = [];
+    public List<TableColumnModel> Columns { get; set; } = [];
     public int ColumnCount { get; set; }
     public bool HasMergedCells { get; set; }
     public bool HasNestedTable { get; set; }
+    public bool HasBorders { get; set; }
+    public string? TableAlignment { get; set; }
+    public double? TableWidthTwips { get; set; }
+    public int MergedCellCount { get; set; }
+}
+
+public sealed class TableColumnModel
+{
+    public int Index { get; set; }
+    public double WidthTwips { get; set; }
+    public double WidthPx => WidthTwips <= 0 ? 0 : WidthTwips / 15.0;
 }
 
 public sealed class TableRowModel
@@ -169,18 +189,46 @@ public sealed class TableRowModel
     public int Index { get; set; }
     public List<TableCellModel> Cells { get; set; } = [];
     public string Text { get; set; } = "";
+    public bool IsHeader { get; set; }
+    public double? HeightTwips { get; set; }
 }
 
 public sealed class TableCellModel
 {
     public int Row { get; set; }
     public int Column { get; set; }
+    public int GridColumn { get; set; }
+    public int RowSpan { get; set; } = 1;
     public int GridSpan { get; set; } = 1;
     public bool IsVerticallyMerged { get; set; }
+    public TableVerticalMerge VerticalMerge { get; set; }
+    public double? WidthTwips { get; set; }
+    public string? Shading { get; set; }
+    public string HorizontalAlignment { get; set; } = "Left";
+    public string VerticalAlignment { get; set; } = "Top";
+    public TableCellBordersModel? Borders { get; set; }
     public string Text { get; set; } = "";
     public string ParagraphFormatSignature { get; set; } = "";
     public List<InlineObject> Objects { get; set; } = [];
     public List<FieldInfo> Fields { get; set; } = [];
+}
+
+public sealed class TableCellBordersModel
+{
+    public TableBorderEdge? Top { get; set; }
+    public TableBorderEdge? Bottom { get; set; }
+    public TableBorderEdge? Left { get; set; }
+    public TableBorderEdge? Right { get; set; }
+
+    public bool HasAny => new[] { Top, Bottom, Left, Right }.Any(edge => edge is { Visible: true });
+}
+
+public sealed class TableBorderEdge
+{
+    public bool Visible { get; set; }
+    public string? Style { get; set; }
+    public string? Color { get; set; }
+    public double SizeEighths { get; set; }
 }
 
 public sealed class SectionInfo
@@ -233,6 +281,31 @@ public sealed class InlineObject
     public string? Detail { get; set; }
     public string? FootnoteId { get; set; }
     public string? Name { get; set; }
+    public bool IsFloating { get; set; }
+    public string? AltText { get; set; }
+    public List<InlineImageData> Images { get; set; } = [];
+
+    public string SizeSignature => string.Join(";",
+        Images.Select(image => $"{image.DisplayWidthPx:0.#}x{image.DisplayHeightPx:0.#}"));
+
+    public string ComparisonSignature => $"{Kind}|{Hash}|{SizeSignature}";
+
+    public bool HasPreviewableImage => Images.Count > 0;
+}
+
+public sealed class InlineImageData
+{
+    public byte[] Bytes { get; set; } = [];
+    public string ContentType { get; set; } = "";
+    public string Hash { get; set; } = "";
+    public double DisplayWidthPx { get; set; }
+    public double DisplayHeightPx { get; set; }
+    public bool IsFloating { get; set; }
+    public string? AltText { get; set; }
+
+    public bool HasBytes => Bytes.Length > 0;
+
+    public string SizeSignature => $"{DisplayWidthPx:0.#}x{DisplayHeightPx:0.#}";
 }
 
 public sealed class FieldInfo

@@ -15,8 +15,8 @@
     <ApplicationIcon>Assets\PaperDiff.ico</ApplicationIcon>
     <Product>PaperDiff</Product>
     <Description>轻量级学术论文 Word 版本对比工具</Description>
-    <Version>0.1.0</Version>
-    <FileVersion>0.1.0.0</FileVersion>
+    <Version>0.2.0</Version>
+    <FileVersion>0.2.0.0</FileVersion>
     <Company>PaperDiff</Company>
     <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
     <PublishTrimmed>false</PublishTrimmed>

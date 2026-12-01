@@ -10,7 +10,9 @@
 dotnet test tests\PaperDiff.Tests\PaperDiff.Tests.csproj
 ```
 
-当前结果：**32 passed / 0 failed**（.NET 10，xUnit）。
+当前结果：**33 passed / 0 failed**（.NET 10.0.15，xUnit，2026-12-01 本机运行；0 个跳过）。0.2.0 的图片解析/显示尺寸和图片尺寸差异测试均已通过。
+
+发布构建已在 Windows PowerShell 5.1 下通过：`PaperDiff.App`、`PaperDiff.Cli` 均成功发布，便携 zip 为 `dist/PaperDiff-0.2.0-win-x64.zip`。此前 `build.ps1` 的 UTF-8 无 BOM 编码问题已通过改为纯 ASCII 脚本修复并验证。
 
 测试文件：
 
@@ -60,7 +62,7 @@ dotnet test tests\PaperDiff.Tests\PaperDiff.Tests.csproj
 
 ## 5. 手工 GUI 验收
 
-已完成的本地检查（截图见 `docs/screenshots/`）：
+0.1.0 已完成的本地检查（截图见 `docs/screenshots/`）：
 
 - 深色/浅色主题均能正常渲染；文本、表格、背景、边框、下拉框可读。
 - 选择两个文件自动比较；交换版本；重新比较。
@@ -70,6 +72,14 @@ dotnet test tests\PaperDiff.Tests\PaperDiff.Tests.csproj
 - 表格差异双栏渲染，单元格红/绿高亮，新增行在旧版侧留空。
 - 导出 Markdown/HTML/Word 的底层路径已由自动化测试/CLI 验证；GUI 的保存对话框未做 UI 自动化。
 - 长文档虚拟化采用单一 ListBox + VirtualizingStackPanel；已用 280 段性能夹具验证核心耗时，未做 WPF 逐帧帧率测量。
+
+0.2.0 待手工验收项（自动化测试已通过；WPF/GUI 尚未启动验收）：
+
+- [ ] 全文/仅变化/变化+上下文模式、上下文段数、搜索、分类筛选、章节筛选、字号按钮。
+- [ ] 页面居中布局：灰色阅读背景、白色页面、正文留白连续。
+- [ ] 表格按行列/合并单元格/列宽/边框渲染，宽表内部横向滚动。
+- [ ] 正文图片显示；新增/删除/替换/尺寸变化角标；不支持对象显示明确占位提示。
+- [ ] 打开 20–50 页论文可完整滚动到参考文献，双栏同步、目录和修改列表仍可用。
 
 ## 6. 未自动化/未覆盖
 

@@ -1,6 +1,9 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <SolidColorBrush x:Key="AppBackground" Color="#0F1216" />
+    <SolidColorBrush x:Key="ReaderBackground" Color="#0B0E12" />
+    <SolidColorBrush x:Key="PageBackground" Color="#181D24" />
+    <SolidColorBrush x:Key="PageBorder" Color="#303A47" />
     <SolidColorBrush x:Key="Surface" Color="#161B22" />
     <SolidColorBrush x:Key="SurfaceAlt" Color="#1D242E" />
     <SolidColorBrush x:Key="SurfaceRaised" Color="#1B222C" />

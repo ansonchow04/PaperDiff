@@ -6,7 +6,7 @@ namespace PaperDiff.Core.Diff;
 
 public sealed class DiffEngine
 {
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     private readonly DocxDocumentReader _reader = new();
     private readonly BlockAligner _aligner = new();
@@ -258,6 +258,13 @@ public sealed class DiffEngine
                 }
             }
 
+            var imageDetails = CompareImages(oldParagraph, newParagraph);
+            if (imageDetails.Count > 0)
+            {
+                categories |= ChangeCategory.Figure;
+                details.AddRange(imageDetails);
+            }
+
             if (!options.IgnorePageBreaks
                 && (oldParagraph.PageBreakCount != newParagraph.PageBreakCount
                     || oldParagraph.HasSectionBreak != newParagraph.HasSectionBreak))
@@ -296,6 +303,17 @@ public sealed class DiffEngine
             }
             if (row.TableDiff.StructureChanged)
                 categories |= ChangeCategory.Structure;
+            if (row.TableDiff.Rows.SelectMany(r => r.Cells).Any(c => c.Note?.Contains("嵌入对象", StringComparison.Ordinal) == true))
+            {
+                categories |= ChangeCategory.Figure;
+                details.Add(new ChangeDetail
+                {
+                    Category = ChangeCategory.Figure,
+                    Label = "表格内图片/对象变化",
+                    OldValue = "旧版单元格对象",
+                    NewValue = "新版单元格对象"
+                });
+            }
         }
 
         if (categories != ChangeCategory.None)
@@ -361,6 +379,8 @@ public sealed class DiffEngine
         {
             var category = CategoryForObject(group.Key);
             categories |= category;
+            if (group.Key == InlineObjectKind.Image)
+                continue;
             details.Add(new ChangeDetail
             {
                 Category = category,
@@ -428,6 +448,17 @@ public sealed class DiffEngine
     {
         if (block is not ParagraphBlock paragraph)
             return;
+        var images = paragraph.Objects.Where(obj => obj.Kind == InlineObjectKind.Image).ToList();
+        if (images.Count > 0)
+        {
+            row.Details.Add(new ChangeDetail
+            {
+                Category = ChangeCategory.Figure,
+                Label = added ? "新增图片" : "删除图片",
+                NewValue = added ? DescribeImages(images) : null,
+                OldValue = added ? null : DescribeImages(images)
+            });
+        }
         if (paragraph.Fields.Count > 0)
         {
             row.Details.Add(new ChangeDetail
@@ -448,6 +479,90 @@ public sealed class DiffEngine
                 OldValue = added ? null : string.Join(" ", paragraph.Footnotes.Select(n => $"[{n.Number}]"))
             });
         }
+    }
+
+    private static List<ChangeDetail> CompareImages(ParagraphBlock oldParagraph, ParagraphBlock newParagraph)
+    {
+        var oldImages = oldParagraph.Objects.Where(obj => obj.Kind == InlineObjectKind.Image).ToList();
+        var newImages = newParagraph.Objects.Where(obj => obj.Kind == InlineObjectKind.Image).ToList();
+        if (oldImages.Count == 0 && newImages.Count == 0)
+            return [];
+
+        var details = new List<ChangeDetail>();
+        var count = Math.Max(oldImages.Count, newImages.Count);
+        for (var i = 0; i < count; i++)
+        {
+            var oldImage = i < oldImages.Count ? oldImages[i] : null;
+            var newImage = i < newImages.Count ? newImages[i] : null;
+            if (oldImage is null)
+            {
+                details.Add(new ChangeDetail
+                {
+                    Category = ChangeCategory.Figure,
+                    Label = "新增图片",
+                    NewValue = DescribeImage(newImage!)
+                });
+                continue;
+            }
+            if (newImage is null)
+            {
+                details.Add(new ChangeDetail
+                {
+                    Category = ChangeCategory.Figure,
+                    Label = "删除图片",
+                    OldValue = DescribeImage(oldImage)
+                });
+                continue;
+            }
+
+            var contentChanged = !string.Equals(oldImage.Hash, newImage.Hash, StringComparison.Ordinal);
+            var sizeChanged = !string.Equals(oldImage.SizeSignature, newImage.SizeSignature, StringComparison.Ordinal);
+            if (contentChanged)
+            {
+                details.Add(new ChangeDetail
+                {
+                    Category = ChangeCategory.Figure,
+                    Label = "图片替换",
+                    OldValue = DescribeImage(oldImage),
+                    NewValue = DescribeImage(newImage)
+                });
+            }
+            else if (sizeChanged)
+            {
+                details.Add(new ChangeDetail
+                {
+                    Category = ChangeCategory.Figure,
+                    Label = "图片尺寸变化",
+                    OldValue = DescribeImage(oldImage),
+                    NewValue = DescribeImage(newImage)
+                });
+            }
+            else if (oldImage.IsFloating != newImage.IsFloating)
+            {
+                details.Add(new ChangeDetail
+                {
+                    Category = ChangeCategory.Figure,
+                    Label = "图片版式变化",
+                    OldValue = oldImage.IsFloating ? "浮动图片" : "嵌入图片",
+                    NewValue = newImage.IsFloating ? "浮动图片" : "嵌入图片"
+                });
+            }
+        }
+        return details;
+    }
+
+    private static string DescribeImages(List<InlineObject> images)
+        => images.Count == 1 ? DescribeImage(images[0]) : $"{images.Count} 张图片（{DescribeImage(images[0])} 等）";
+
+    private static string DescribeImage(InlineObject image)
+    {
+        if (image.Images.Count == 0)
+            return "无图像数据（外链或缺失）";
+        var sizes = string.Join(" / ", image.Images.Select(item =>
+            item.DisplayWidthPx > 0 && item.DisplayHeightPx > 0
+                ? $"{item.DisplayWidthPx:0}×{item.DisplayHeightPx:0} px"
+                : "原始尺寸"));
+        return $"{image.Images.Count} 张，{sizes}{(image.IsFloating ? "，浮动" : "")}";
     }
 
     private static List<ChangeDetail> CompareFields(ParagraphBlock oldParagraph, ParagraphBlock newParagraph)

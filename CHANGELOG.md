@@ -2,6 +2,42 @@
 
 All notable changes to PaperDiff are documented here.
 
+## [0.2.0] - 2026-12-01
+
+Rich body rendering and full-document reading.
+
+### Added
+
+- Reader display modes: full text (default), changes only, and changes with configurable context.
+- Paper-like centered reader layout with continuous page surfaces, gutter, page borders, and
+  constrained body width on both sides.
+- Structured table rendering from the DOCX table grid: relative column widths, row/column spans,
+  vertical merges, explicit borders, shading, cell alignment, header rows, and horizontal scrolling
+  for wide tables.
+- Inline body image rendering: embedded image bytes and display dimensions are read from DOCX,
+  decoded lazily, and rendered in place with visible add/delete/replace/resize/move badges.
+- Image size-change detection in both paragraph inline diff and table-cell object signatures.
+- Explicit placeholder cards for unsupported or unavailable objects (charts, equations, text boxes,
+  OLE objects, external/corrupt images, nested tables) instead of silent omission.
+- New rendering documentation and acceptance checklist in `docs/RENDERING.md`.
+
+### Changed
+
+- Default view is now full text; existing diff navigation, synchronized scrolling, outline, change
+  list, review state, and exports are preserved.
+- Image-only paragraphs include their object signatures in block alignment keys.
+- Version bumped to 0.2.0.
+
+### Fixed
+
+- `scripts/build.ps1` is now ASCII-only so Windows PowerShell 5.1 no longer misreads its Chinese
+  string literals as ANSI and fails with parser errors.
+- Removed the xUnit analyzer warning around `Assert.Single` in parser tests.
+
+### Tests
+
+- 33 automated tests, including image-bytes/display-size parsing and image-resize diff coverage.
+
 ## [0.1.0] - 2026-11-30
 
 Initial public MVP.

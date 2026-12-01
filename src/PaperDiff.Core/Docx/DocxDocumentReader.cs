@@ -6,6 +6,8 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using PaperDiff.Core.Models;
 using W = DocumentFormat.OpenXml.Wordprocessing;
+using WP = DocumentFormat.OpenXml.Drawing.Wordprocessing;
+using V = DocumentFormat.OpenXml.Vml;
 
 namespace PaperDiff.Core.Docx;
 
@@ -242,7 +244,8 @@ public sealed class DocxDocumentReader
             Fields = content.Fields,
             Footnotes = content.Footnotes,
             IsListItem = style.IsListItem,
-            NumberingSignature = content.NumberingSignature
+            NumberingSignature = content.NumberingSignature,
+            TextAlignment = style.TextAlignment
         };
 
         block.IsBoldLikely = content.Spans
@@ -266,16 +269,37 @@ public sealed class DocxDocumentReader
         var maxColumns = 0;
         var hasMergedCells = false;
         var hasNestedTable = false;
+        var tableProperties = table.GetFirstChild<W.TableProperties>();
+        var tableBorders = tableProperties?.GetFirstChild<W.TableBorders>();
+        var hasBorders = HasVisibleBorder(tableBorders);
+        var gridWidths = table.GetFirstChild<W.TableGrid>()?
+            .Elements<W.GridColumn>()
+            .Select(column => ParseTwips(column.Width?.Value))
+            .ToList() ?? [];
 
         foreach (var row in EnumerateTableRows(table))
         {
             var cells = new List<TableCellModel>();
+            var rowProperties = row.GetFirstChild<W.TableRowProperties>();
+            var rowHeight = ParseTwips(rowProperties?.GetFirstChild<W.TableRowHeight>()?.Val?.Value.ToString());
             foreach (var cell in EnumerateTableCells(row))
             {
                 var cellProperties = cell.TableCellProperties;
-                var gridSpan = cellProperties?.GridSpan?.Val?.Value ?? 1;
-                var verticalMerge = cellProperties?.VerticalMerge is not null;
-                if (gridSpan > 1 || verticalMerge)
+                var gridSpan = Math.Max(1, cellProperties?.GridSpan?.Val?.Value ?? 1);
+                var verticalMergeElement = cellProperties?.VerticalMerge;
+                var verticalMerge = TableVerticalMerge.None;
+                if (verticalMergeElement is not null)
+                {
+                    var mergeValue = verticalMergeElement.Val is null
+                        ? "continue"
+                        : verticalMergeElement.Val.Value.ToString().ToLowerInvariant();
+                    verticalMerge = mergeValue == "restart"
+                        ? TableVerticalMerge.Restart
+                        : TableVerticalMerge.Continue;
+                }
+
+                var verticalMerged = verticalMerge != TableVerticalMerge.None;
+                if (gridSpan > 1 || verticalMerged)
                     hasMergedCells = true;
 
                 var cellParagraphs = new List<ParagraphBlock>();
@@ -299,13 +323,21 @@ public sealed class DocxDocumentReader
                     }
                 }
 
+                var gridColumn = cells.Sum(existing => Math.Max(1, existing.GridSpan));
                 var text = string.Join("\n", cellParagraphs.Select(p => p.DisplayText));
                 cells.Add(new TableCellModel
                 {
                     Row = rows.Count,
-                    Column = cells.Sum(c => Math.Max(1, c.GridSpan)),
-                    GridSpan = Math.Max(1, gridSpan),
-                    IsVerticallyMerged = verticalMerge,
+                    Column = gridColumn,
+                    GridColumn = gridColumn,
+                    GridSpan = gridSpan,
+                    VerticalMerge = verticalMerge,
+                    IsVerticallyMerged = verticalMerged,
+                    WidthTwips = ParseNullableTwips(GetAttributeValue(cellProperties?.TableCellWidth, "w")),
+                    Shading = NormalizeShading(cellProperties?.Shading?.Fill?.Value),
+                    HorizontalAlignment = cellParagraphs.FirstOrDefault()?.TextAlignment ?? "Left",
+                    VerticalAlignment = NormalizeVerticalAlignment(cellProperties?.TableCellVerticalAlignment?.Val?.Value.ToString()),
+                    Borders = ReadCellBorders(cellProperties?.TableCellBorders),
                     Text = text,
                     ParagraphFormatSignature = string.Join("|", cellParagraphs.Select(p => p.ParagraphFormatSignature)),
                     Objects = cellParagraphs.SelectMany(p => p.Objects).ToList(),
@@ -318,15 +350,28 @@ public sealed class DocxDocumentReader
             {
                 Index = rows.Count,
                 Cells = cells,
-                Text = rowText
+                Text = rowText,
+                IsHeader = rowProperties?.GetFirstChild<W.TableHeader>() is not null,
+                HeightTwips = rowHeight > 0 ? rowHeight : null
             });
             maxColumns = Math.Max(maxColumns, cells.Sum(c => Math.Max(1, c.GridSpan)));
+        }
+
+        ComputeVerticalSpans(rows);
+        var columns = new List<TableColumnModel>();
+        for (var i = 0; i < maxColumns; i++)
+        {
+            columns.Add(new TableColumnModel
+            {
+                Index = i,
+                WidthTwips = i < gridWidths.Count ? gridWidths[i] : 0
+            });
         }
 
         var tableText = string.Join("\n", rows.Select(r => r.Text));
         if (hasNestedTable)
             context.AddIssue(IssueLevel.Warning, "nested_table",
-                "表格中包含嵌套表格；嵌套表格仅按扁平文本比较。", $"块索引 {blockIndex}");
+                "表格中包含嵌套表格；嵌套表格仅按扁平文本比较，嵌套结构不会按原样渲染。", $"块索引 {blockIndex}");
 
         return new TableBlock
         {
@@ -335,10 +380,151 @@ public sealed class DocxDocumentReader
             AlignmentText = TextNormalization.NormalizeForAlignment(tableText),
             ParagraphFormatSignature = $"table:{rows.Count}x{maxColumns}",
             Rows = rows,
+            Columns = columns,
             ColumnCount = maxColumns,
             HasMergedCells = hasMergedCells,
-            HasNestedTable = hasNestedTable
+            HasNestedTable = hasNestedTable,
+            HasBorders = hasBorders,
+            TableAlignment = NormalizeTableAlignment(tableProperties?.TableJustification?.Val?.Value.ToString()),
+            TableWidthTwips = ParseNullableTwips(GetAttributeValue(tableProperties?.TableWidth, "w")),
+            MergedCellCount = rows.Sum(row => row.Cells.Count(cell =>
+                cell.GridSpan > 1 || cell.VerticalMerge != TableVerticalMerge.None))
         };
+    }
+
+    private static void ComputeVerticalSpans(List<TableRowModel> rows)
+    {
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+        {
+            foreach (var cell in rows[rowIndex].Cells)
+            {
+                if (cell.VerticalMerge != TableVerticalMerge.Restart)
+                    continue;
+                var span = 1;
+                for (var next = rowIndex + 1; next < rows.Count; next++)
+                {
+                    var continuation = rows[next].Cells.FirstOrDefault(candidate =>
+                        candidate.GridColumn == cell.GridColumn
+                        && candidate.VerticalMerge == TableVerticalMerge.Continue);
+                    if (continuation is null)
+                        break;
+                    span++;
+                }
+                cell.RowSpan = span;
+            }
+        }
+    }
+
+    private static double ParseTwips(string? value)
+    {
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : 0;
+    }
+
+    private static double? ParseNullableTwips(string? value)
+    {
+        var parsed = ParseTwips(value);
+        return parsed > 0 ? parsed : null;
+    }
+
+    private static string? NormalizeShading(string? fill)
+    {
+        if (string.IsNullOrWhiteSpace(fill))
+            return null;
+        var value = fill.Trim();
+        return value.Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : value;
+    }
+
+    private static string NormalizeVerticalAlignment(string? value)
+    {
+        return (value ?? "").ToLowerInvariant() switch
+        {
+            "center" => "Center",
+            "bottom" => "Bottom",
+            _ => "Top"
+        };
+    }
+
+    private static string? NormalizeTableAlignment(string? value)
+    {
+        var normalized = (value ?? "").ToLowerInvariant();
+        return normalized is "center" or "right" ? normalized : normalized == "left" ? "left" : null;
+    }
+
+    private static bool HasVisibleBorder(OpenXmlElement? borders)
+    {
+        if (borders is null)
+            return false;
+        foreach (var edge in borders.ChildElements)
+        {
+            var value = edge.GetAttributes()
+                .FirstOrDefault(attribute => attribute.LocalName == "val")
+                .Value;
+            if (!string.IsNullOrWhiteSpace(value)
+                && !value.Equals("nil", StringComparison.OrdinalIgnoreCase)
+                && !value.Equals("none", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static TableCellBordersModel? ReadCellBorders(OpenXmlElement? borders)
+    {
+        if (borders is null)
+            return null;
+        var model = new TableCellBordersModel();
+        var sawEdge = false;
+        foreach (var edge in borders.ChildElements)
+        {
+            var border = ReadBorderEdge(edge);
+            switch (edge.LocalName)
+            {
+                case "top":
+                    model.Top = border;
+                    sawEdge = true;
+                    break;
+                case "bottom":
+                    model.Bottom = border;
+                    sawEdge = true;
+                    break;
+                case "left" or "start":
+                    model.Left = border;
+                    sawEdge = true;
+                    break;
+                case "right" or "end":
+                    model.Right = border;
+                    sawEdge = true;
+                    break;
+            }
+        }
+        return sawEdge ? model : null;
+    }
+
+    private static TableBorderEdge ReadBorderEdge(OpenXmlElement edge)
+    {
+        var attributes = edge.GetAttributes()
+            .ToDictionary(attribute => attribute.LocalName, attribute => attribute.Value);
+        var style = attributes.GetValueOrDefault("val");
+        var visible = !string.IsNullOrWhiteSpace(style)
+                      && !style.Equals("nil", StringComparison.OrdinalIgnoreCase)
+                      && !style.Equals("none", StringComparison.OrdinalIgnoreCase);
+        _ = double.TryParse(attributes.GetValueOrDefault("sz"), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out var size);
+        return new TableBorderEdge
+        {
+            Visible = visible,
+            Style = style,
+            Color = attributes.GetValueOrDefault("color"),
+            SizeEighths = size
+        };
+    }
+
+    private static string? GetAttributeValue(OpenXmlElement? element, string localName)
+    {
+        return element?.GetAttributes()
+            .FirstOrDefault(attribute => attribute.LocalName == localName)
+            .Value;
     }
 
     private static IEnumerable<W.TableRow> EnumerateTableRows(W.Table table)
@@ -654,7 +840,11 @@ public sealed class DocxDocumentReader
 
         if (context.HasCharts)
             context.AddIssue(IssueLevel.Warning, "charts",
-                "文档包含图表对象。图表以 XML 哈希检测变化，不比较图表内部数据系列的可视化。");
+                "文档包含图表对象。图表以 XML 哈希检测变化，界面显示占位提示，不比较图表内部数据系列的可视化。");
+
+        if (context.HasFloatingImages)
+            context.AddIssue(IssueLevel.Info, "floating_images",
+                "文档包含浮动图片。图片内容可见，但按所在段落顺序排版，不还原绝对页面坐标。");
 
         if (context.HasEmbeddedObjects)
             context.AddIssue(IssueLevel.Unsupported, "embedded_objects",
@@ -708,6 +898,8 @@ public sealed class DocxDocumentReader
     private sealed class ReadContext
     {
         private readonly HashSet<string> _issueCodes = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (byte[] Bytes, string ContentType, string Hash)?> _imageCache =
+            new(StringComparer.Ordinal);
 
         public ReadContext(MainDocumentPart mainPart, List<DocumentIssue> issues)
         {
@@ -725,6 +917,7 @@ public sealed class DocxDocumentReader
         public HashSet<string> CommentIds { get; } = new(StringComparer.OrdinalIgnoreCase);
         public int TrackedRevisions { get; set; }
         public bool HasImages { get; set; }
+        public bool HasFloatingImages { get; set; }
         public bool HasEquations { get; set; }
         public bool HasCharts { get; set; }
         public bool HasTextBoxes { get; set; }
@@ -739,6 +932,46 @@ public sealed class DocxDocumentReader
             var key = $"{level}|{code}";
             if (_issueCodes.Add(key))
                 Issues.Add(new DocumentIssue(level, code, message, location));
+        }
+
+        public (byte[] Bytes, string ContentType, string Hash)? TryLoadImage(string relationshipId)
+        {
+            if (_imageCache.TryGetValue(relationshipId, out var cached))
+                return cached;
+            try
+            {
+                var part = MainPart.GetPartById(relationshipId);
+                if (part is not ImagePart imagePart)
+                {
+                    AddIssue(IssueLevel.Warning, "image_not_image_part",
+                        $"图片关系 rId={relationshipId} 未指向图片部件，已显示占位提示。");
+                    _imageCache[relationshipId] = null;
+                    return null;
+                }
+
+                using var stream = imagePart.GetStream(FileMode.Open, FileAccess.Read);
+                using var memory = new MemoryStream();
+                stream.CopyTo(memory);
+                var bytes = memory.ToArray();
+                if (bytes.Length == 0)
+                {
+                    AddIssue(IssueLevel.Warning, "empty_image_part",
+                        $"图片部件 rId={relationshipId} 为空，无法显示。");
+                    _imageCache[relationshipId] = null;
+                    return null;
+                }
+
+                var result = (bytes, imagePart.ContentType ?? "", TextNormalization.Sha256Hex(bytes));
+                _imageCache[relationshipId] = result;
+                return result;
+            }
+            catch (Exception ex)
+            {
+                AddIssue(IssueLevel.Warning, "missing_image_part",
+                    $"无法读取图片关联部件（rId={relationshipId}），该图片显示为占位提示：{ex.Message}");
+                _imageCache[relationshipId] = null;
+                return null;
+            }
         }
 
         public void LoadNotes()
@@ -1231,21 +1464,42 @@ public sealed class DocxDocumentReader
         private void AddDrawingObject(W.Drawing drawing, TextFormat format)
         {
             var imageHashes = new List<string>();
+            var images = new List<InlineImageData>();
             string? externalLink = null;
+            var extent = drawing.Descendants<WP.Extent>().FirstOrDefault();
+            var widthPx = EmuToPixels(extent?.Cx?.Value ?? 0);
+            var heightPx = EmuToPixels(extent?.Cy?.Value ?? 0);
+            var isFloating = drawing.Descendants<WP.Anchor>().Any()
+                             || drawing.Descendants<DocumentFormat.OpenXml.Vml.Shape>().Any();
+            var docProperties = drawing.Descendants<WP.DocProperties>().FirstOrDefault();
+            var altText = NullIfEmpty(docProperties?.Description?.Value)
+                          ?? NullIfEmpty(docProperties?.Title?.Value);
+            var firstRelationshipId = (string?)null;
+
             foreach (var blip in drawing.Descendants<DocumentFormat.OpenXml.Drawing.Blip>())
             {
                 var embed = blip.Embed?.Value;
                 var link = blip.Link?.Value;
                 if (!string.IsNullOrEmpty(embed))
                 {
-                    var imageHash = HashRelatedPart(embed);
-                    if (imageHash is not null)
-                        imageHashes.Add(imageHash);
+                    firstRelationshipId ??= embed;
+                    var image = LoadImageData(embed, widthPx, heightPx, isFloating, altText);
+                    if (image is not null)
+                    {
+                        images.Add(image);
+                        imageHashes.Add(image.Hash);
+                    }
+                    else
+                    {
+                        imageHashes.Add(TextNormalization.Sha256Hex("missing-image:" + embed));
+                    }
                 }
                 else if (!string.IsNullOrEmpty(link))
                 {
                     externalLink = link;
                     imageHashes.Add(TextNormalization.Sha256Hex("external:" + link));
+                    _context.AddIssue(IssueLevel.Warning, "external_image",
+                        "文档包含外链图片；PaperDiff 不联网读取图片，因此仅显示占位提示。");
                 }
             }
 
@@ -1263,8 +1517,7 @@ public sealed class DocxDocumentReader
             var textBoxes = drawing.Descendants<W.TextBoxContent>().ToList();
             var textBoxText = string.Join("\n",
                 textBoxes.SelectMany(t => t.Descendants<W.Paragraph>()).Select(p => p.InnerText));
-            var name = drawing.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>()
-                .FirstOrDefault()?.Name?.Value;
+            var name = docProperties?.Name?.Value;
 
             var kind = imageHashes.Count > 0
                 ? InlineObjectKind.Image
@@ -1280,11 +1533,15 @@ public sealed class DocxDocumentReader
             {
                 case InlineObjectKind.Image:
                     objectHash = TextNormalization.StableHash(imageHashes.OrderBy(x => x, StringComparer.Ordinal).ToArray());
-                    label = imageHashes.Count > 1 ? "[图片组]" : "[图片]";
+                    label = images.Count switch
+                    {
+                        > 1 => $"[图片组：{images.Count} 张]",
+                        > 0 => "[图片]",
+                        _ => externalLink is not null ? "[外链图片]" : "[图片不可用]"
+                    };
                     _context.HasImages = true;
-                    if (externalLink is not null)
-                        _context.AddIssue(IssueLevel.Warning, "external_image",
-                            "文档包含外链图片；PaperDiff 不联网读取图片，仅比较链接本身。");
+                    if (isFloating)
+                        _context.HasFloatingImages = true;
                     break;
                 case InlineObjectKind.Chart:
                     objectHash = TextNormalization.StableHash(chartHashes.OrderBy(x => x, StringComparer.Ordinal).ToArray());
@@ -1308,25 +1565,109 @@ public sealed class DocxDocumentReader
                 Hash = objectHash,
                 DisplayLabel = label,
                 Name = name,
-                Detail = kind == InlineObjectKind.TextBox ? textBoxText : null
+                RelationshipId = firstRelationshipId,
+                IsFloating = isFloating,
+                AltText = altText,
+                Images = images,
+                Detail = kind == InlineObjectKind.TextBox
+                    ? textBoxText
+                    : kind == InlineObjectKind.Image && images.Count == 0
+                        ? externalLink is not null
+                            ? "外链图片未联网加载；仅显示占位提示和链接变化。"
+                            : "图片部件缺失或无法读取；未加载图像数据。"
+                        : null
             }, format);
         }
 
         private void AddVmlPictureObject(W.Picture picture, TextFormat format)
         {
-            var imageData = picture.Descendants<DocumentFormat.OpenXml.Vml.ImageData>().FirstOrDefault();
+            var imageData = picture.Descendants<V.ImageData>().FirstOrDefault();
             var relationshipId = imageData?.RelationshipId?.Value;
-            var hash = string.IsNullOrEmpty(relationshipId)
-                ? TextNormalization.Sha256Hex(picture.OuterXml)
-                : HashRelatedPart(relationshipId) ?? TextNormalization.Sha256Hex(picture.OuterXml);
+            var shape = picture.Descendants<V.Shape>().FirstOrDefault();
+            var (widthPx, heightPx) = ParseVmlSize(shape?.Style?.Value);
+            var image = string.IsNullOrEmpty(relationshipId)
+                ? null
+                : LoadImageData(relationshipId, widthPx, heightPx, isFloating: true, altText: null);
+            var hash = image?.Hash
+                       ?? TextNormalization.StableHash("vml-image",
+                           relationshipId ?? TextNormalization.Sha256Hex(picture.OuterXml));
             _context.HasImages = true;
+            if (image is not null)
+                _context.HasFloatingImages = true;
             AddPlaceholder(new InlineObject
             {
                 Kind = InlineObjectKind.Image,
                 Hash = hash,
-                DisplayLabel = "[图片]",
-                RelationshipId = relationshipId
+                DisplayLabel = image is null ? "[VML 图片]" : "[图片]",
+                RelationshipId = relationshipId,
+                IsFloating = true,
+                Images = image is null ? [] : [image],
+                Detail = image is null ? "VML 图片部件缺失或无法读取；未加载图像数据。" : null
             }, format);
+        }
+
+        private InlineImageData? LoadImageData(
+            string relationshipId,
+            double widthPx,
+            double heightPx,
+            bool isFloating,
+            string? altText)
+        {
+            var loaded = _context.TryLoadImage(relationshipId);
+            if (loaded is null)
+                return null;
+            return new InlineImageData
+            {
+                Bytes = loaded.Value.Bytes,
+                ContentType = loaded.Value.ContentType,
+                Hash = loaded.Value.Hash,
+                DisplayWidthPx = widthPx,
+                DisplayHeightPx = heightPx,
+                IsFloating = isFloating,
+                AltText = altText
+            };
+        }
+
+        private static double EmuToPixels(long emu) => emu <= 0 ? 0 : emu / 9525.0;
+
+        private static (double Width, double Height) ParseVmlSize(string? style)
+        {
+            double width = 0;
+            double height = 0;
+            if (string.IsNullOrWhiteSpace(style))
+                return (width, height);
+            foreach (var part in style.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var pair = part.Split(':', 2);
+                if (pair.Length != 2)
+                    continue;
+                var key = pair[0].Trim();
+                if (key is not ("width" or "height"))
+                    continue;
+                var pixels = ParseCssLengthToPixels(pair[1].Trim());
+                if (key == "width")
+                    width = pixels;
+                else
+                    height = pixels;
+            }
+            return (width, height);
+        }
+
+        private static double ParseCssLengthToPixels(string value)
+        {
+            var units = new[] { "px", "pt", "in", "cm", "mm" };
+            var unit = units.FirstOrDefault(u => value.EndsWith(u, StringComparison.OrdinalIgnoreCase)) ?? "";
+            var numberText = unit.Length == 0 ? value : value[..^unit.Length];
+            if (!double.TryParse(numberText, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                return 0;
+            return unit.ToLowerInvariant() switch
+            {
+                "pt" => number * 96.0 / 72.0,
+                "in" => number * 96.0,
+                "cm" => number * 96.0 / 2.54,
+                "mm" => number * 96.0 / 25.4,
+                _ => number
+            };
         }
 
         private void AddEquationObject(OpenXmlElement math, TextFormat format)
@@ -1373,22 +1714,6 @@ public sealed class DocxDocumentReader
                 DisplayLabel = "[嵌入对象]",
                 Name = progId
             }, format);
-        }
-
-        private string? HashRelatedPart(string relationshipId)
-        {
-            try
-            {
-                var part = _context.MainPart.GetPartById(relationshipId);
-                using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
-                return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
-            {
-                _context.AddIssue(IssueLevel.Warning, "missing_image_part",
-                    $"无法读取图片/图表关联部件（rId={relationshipId}），该对象可能已损坏。");
-                return null;
-            }
         }
 
         private string? HashChartPart(string relationshipId)

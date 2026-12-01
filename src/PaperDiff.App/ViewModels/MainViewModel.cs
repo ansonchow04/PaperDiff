@@ -33,7 +33,7 @@ public sealed class MainViewModel : ObservableObject
     private DiffRowViewModel? _selectedRow;
     private bool _isBusy;
     private bool _isComparing;
-    private bool _onlyChanges = true;
+    private DisplayModeOption? _selectedDisplayMode;
     private int _contextParagraphs = 1;
     private ContextOption? _selectedContextOption;
     private string _searchText = "";
@@ -67,13 +67,36 @@ public sealed class MainViewModel : ObservableObject
 
         ContextOptions =
         [
-            new ContextOption { Value = 0, Name = "无上下文" },
+            new ContextOption { Value = 0, Name = "0 段（仅变化）" },
             new ContextOption { Value = 1, Name = "1 段上下文" },
             new ContextOption { Value = 2, Name = "2 段上下文" },
             new ContextOption { Value = 3, Name = "3 段上下文" },
             new ContextOption { Value = 5, Name = "5 段上下文" },
             new ContextOption { Value = 10, Name = "10 段上下文" }
         ];
+
+        DisplayModes =
+        [
+            new DisplayModeOption
+            {
+                Mode = ReaderDisplayMode.FullText,
+                Name = "全文模式",
+                Description = "显示整篇论文，包含所有未变化段落、表格和图片"
+            },
+            new DisplayModeOption
+            {
+                Mode = ReaderDisplayMode.ChangesOnly,
+                Name = "仅变化",
+                Description = "只显示发生变化的段落、表格和图片"
+            },
+            new DisplayModeOption
+            {
+                Mode = ReaderDisplayMode.ChangesWithContext,
+                Name = "变化 + 上下文",
+                Description = "显示变化内容，并保留前后若干段落作为阅读上下文"
+            }
+        ];
+        _selectedDisplayMode = DisplayModes[0];
 
         _selectedContextOption = ContextOptions[1];
         SectionFilters = [new SectionFilterOption { Name = "全部章节", Path = null, Level = 1 }];
@@ -124,6 +147,7 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<SectionFilterOption> SectionFilters { get; }
     public IReadOnlyList<CategoryFilterOption> CategoryFilters { get; }
     public IReadOnlyList<ContextOption> ContextOptions { get; }
+    public IReadOnlyList<DisplayModeOption> DisplayModes { get; }
     public ComparisonOptionsViewModel Options { get; } = new();
 
     public ICommand BrowseOldCommand { get; }
@@ -186,12 +210,12 @@ public sealed class MainViewModel : ObservableObject
     public string OldFileSubtitle => OldPath is null
         ? "Original · 点击或拖入"
         : _result?.OldDocument.FileName == Path.GetFileName(OldPath)
-            ? $"{_result.OldDocument.Statistics.Paragraphs} 段 · {_result.OldDocument.Statistics.Words} 词"
+            ? $"{_result.OldDocument.Statistics.Paragraphs} 段 · {_result.OldDocument.Statistics.Tables} 表 · {_result.OldDocument.Statistics.Images} 图 · {_result.OldDocument.Statistics.Words} 词"
             : "待比较";
     public string NewFileSubtitle => NewPath is null
         ? "Revised · 点击或拖入"
         : _result?.NewDocument.FileName == Path.GetFileName(NewPath)
-            ? $"{_result.NewDocument.Statistics.Paragraphs} 段 · {_result.NewDocument.Statistics.Words} 词"
+            ? $"{_result.NewDocument.Statistics.Paragraphs} 段 · {_result.NewDocument.Statistics.Tables} 表 · {_result.NewDocument.Statistics.Images} 图 · {_result.NewDocument.Statistics.Words} 词"
             : "待比较";
 
     public DiffResult? Result
@@ -223,10 +247,14 @@ public sealed class MainViewModel : ObservableObject
     public bool HasVisibleRows => VisibleRows.Count > 0;
     public bool ShowEmptyState => !HasResult || !HasVisibleRows;
     public string EmptyStateTitle => HasResult
-        ? (OnlyChanges ? "未发现符合当前筛选条件的变化" : "没有可显示的段落")
+        ? (DisplayMode == ReaderDisplayMode.FullText
+            ? "没有可显示的段落"
+            : "未发现符合当前筛选条件的变化")
         : "拖入两个 .docx 文件开始比较";
     public string EmptyStateMessage => HasResult
-        ? "尝试关闭“仅显示变化”、清除搜索或选择其他章节/类型。"
+        ? (DisplayMode == ReaderDisplayMode.FullText
+            ? "当前筛选条件下没有可显示的段落。尝试清除搜索、章节或类型筛选。"
+            : "尝试切换到“全文模式”、清除搜索或选择其他章节/类型。")
         : "左侧是旧版，右侧是新版。PaperDiff 完全在本地运行，不会上传或修改源文件。";
     public string CompareButtonText => HasResult ? "重新比较" : "开始比较";
     public string PerformanceText
@@ -243,8 +271,10 @@ public sealed class MainViewModel : ObservableObject
 
     public string DocumentSummary => Result is null
         ? ""
-        : $"旧版 {Result.OldDocument.Statistics.Paragraphs} 段 / {Result.OldDocument.Statistics.Words} 词 · " +
-          $"新版 {Result.NewDocument.Statistics.Paragraphs} 段 / {Result.NewDocument.Statistics.Words} 词";
+        : $"旧版 {Result.OldDocument.Statistics.Paragraphs} 段 / {Result.OldDocument.Statistics.Tables} 表 / " +
+          $"{Result.OldDocument.Statistics.Images} 图 / {Result.OldDocument.Statistics.Words} 词 · " +
+          $"新版 {Result.NewDocument.Statistics.Paragraphs} 段 / {Result.NewDocument.Statistics.Tables} 表 / " +
+          $"{Result.NewDocument.Statistics.Images} 图 / {Result.NewDocument.Statistics.Words} 词";
 
     public bool IsBusy
     {
@@ -276,15 +306,23 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _statusText, value);
     }
 
-    public bool OnlyChanges
+    public ReaderDisplayMode DisplayMode => _selectedDisplayMode?.Mode ?? ReaderDisplayMode.FullText;
+    public bool IsContextMode => DisplayMode == ReaderDisplayMode.ChangesWithContext;
+    public bool OnlyChanges => DisplayMode == ReaderDisplayMode.ChangesOnly;
+
+    public DisplayModeOption? SelectedDisplayMode
     {
-        get => _onlyChanges;
+        get => _selectedDisplayMode;
         set
         {
-            if (!SetProperty(ref _onlyChanges, value))
+            if (value is null || !SetProperty(ref _selectedDisplayMode, value))
                 return;
-            ApplyFilters();
+            OnPropertyChanged(nameof(DisplayMode));
+            OnPropertyChanged(nameof(IsContextMode));
+            OnPropertyChanged(nameof(OnlyChanges));
             OnPropertyChanged(nameof(EmptyStateTitle));
+            OnPropertyChanged(nameof(EmptyStateMessage));
+            ApplyFilters();
         }
     }
 
@@ -479,7 +517,10 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(SelectedSection));
             _searchText = "";
             OnPropertyChanged(nameof(SearchText));
-            _onlyChanges = false;
+            _selectedDisplayMode = DisplayModes[0];
+            OnPropertyChanged(nameof(SelectedDisplayMode));
+            OnPropertyChanged(nameof(DisplayMode));
+            OnPropertyChanged(nameof(IsContextMode));
             OnPropertyChanged(nameof(OnlyChanges));
             ApplyFilters();
         }
@@ -605,6 +646,7 @@ public sealed class MainViewModel : ObservableObject
         _comparisonCts?.Cancel();
         var cts = new CancellationTokenSource();
         _comparisonCts = cts;
+        ImagePreviewCache.Clear();
         IsBusy = true;
         IsComparing = true;
         BusyText = "正在解析、对齐并比较文档…";
@@ -631,7 +673,9 @@ public sealed class MainViewModel : ObservableObject
             OptionsDirty = false;
             BuildRowsAndOutline(result);
             ApplyFilters();
-            SelectedRow = VisibleRows.FirstOrDefault(r => r.IsChanged) ?? VisibleRows.FirstOrDefault();
+            SelectedRow = DisplayMode == ReaderDisplayMode.FullText
+                ? VisibleRows.FirstOrDefault()
+                : VisibleRows.FirstOrDefault(r => r.IsChanged) ?? VisibleRows.FirstOrDefault();
             StatusText = result.Statistics.ChangedRows == 0
                 ? "比较完成：当前选项下未发现差异。"
                 : $"比较完成：{result.Statistics.SummaryText}。";
@@ -765,19 +809,19 @@ public sealed class MainViewModel : ObservableObject
             ChangeRows.Add(row);
 
         IEnumerable<DiffRowViewModel> selected;
-        if (OnlyChanges)
+        if (DisplayMode == ReaderDisplayMode.FullText)
         {
-            selected = string.IsNullOrWhiteSpace(SearchText)
-                ? changed
-                : matched;
+            // Full text is always complete; search/category/section filters narrow it without hiding
+            // unchanged paragraphs that match.
+            selected = matched;
         }
         else
         {
-            selected = matched;
+            selected = changed;
         }
 
         var include = new HashSet<int>(selected.Select(r => r.RowIndex));
-        if (ContextParagraphs > 0 && (OnlyChanges || !string.IsNullOrWhiteSpace(SearchText) || HasActiveFilter))
+        if (DisplayMode == ReaderDisplayMode.ChangesWithContext && ContextParagraphs > 0)
         {
             foreach (var row in selected.ToList())
             {
@@ -810,11 +854,6 @@ public sealed class MainViewModel : ObservableObject
 
         UpdateVisibleState();
     }
-
-    private bool HasActiveFilter =>
-        !string.IsNullOrWhiteSpace(SearchText)
-        || SelectedCategory is { Category: not ChangeCategory.None }
-        || SelectedSection is { Path: not null };
 
     private bool MatchesFilters(DiffRowViewModel row)
     {
@@ -889,7 +928,10 @@ public sealed class MainViewModel : ObservableObject
         _selectedContextOption = ContextOptions[1];
         OnPropertyChanged(nameof(ContextParagraphs));
         OnPropertyChanged(nameof(SelectedContextOption));
-        _onlyChanges = true;
+        _selectedDisplayMode = DisplayModes[0];
+        OnPropertyChanged(nameof(SelectedDisplayMode));
+        OnPropertyChanged(nameof(DisplayMode));
+        OnPropertyChanged(nameof(IsContextMode));
         OnPropertyChanged(nameof(OnlyChanges));
         ApplyFilters();
     }
@@ -1080,6 +1122,11 @@ public sealed class MainViewModel : ObservableObject
         {
             var rowStates = _allRows.ToDictionary(r => r.Row.ChangeId, r => r.IsReviewed);
             BuildRowsAndOutline(_result);
+            foreach (var row in _allRows)
+            {
+                if (rowStates.TryGetValue(row.Row.ChangeId, out var reviewed))
+                    row.IsReviewed = reviewed;
+            }
             ApplyFilters();
             SelectedRow = _allRows.FirstOrDefault(r => r.Row.ChangeId == selectedId)
                          ?? VisibleRows.FirstOrDefault();
@@ -1106,11 +1153,14 @@ public sealed class MainViewModel : ObservableObject
     private void ShowAbout()
     {
         MessageBox.Show(
-            "PaperDiff 0.1.0\n轻量级学术论文 Word 版本对比工具\n\n" +
+            "PaperDiff 0.2.0\n轻量级学术论文 Word 版本对比工具\n\n" +
+            "• 全文 / 仅变化 / 变化+上下文三种阅读模式\n" +
+            "• 类 Word/PDF 阅读器的居中页面布局\n" +
+            "• 按真实表格结构渲染行列、合并单元格、列宽、边框和对齐\n" +
+            "• 正文图片本地渲染，并提示新增、删除、替换和尺寸变化\n" +
             "• 完全本地运行，无联网、无登录、无遥测\n" +
             "• 核心差异引擎确定性、可复现，不使用 LLM\n" +
             "• 源文件只读，不保存或覆盖原始文档\n" +
-            "• 支持 DOCX 文本、表格、图片、公式、脚注、域与引用字段检测\n" +
             "• Word 原生 Track Changes 导出使用本地 OOXML 引擎，无需安装 Word\n\n" +
             "开源组件：Open XML SDK（MIT）、Docxodus（MIT）\n" +
             "差异算法：自实现 Myers 序列差异 + 段落/表格对齐",

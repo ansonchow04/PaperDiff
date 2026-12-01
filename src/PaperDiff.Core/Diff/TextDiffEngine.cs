@@ -35,10 +35,10 @@ public sealed class TextDiffEngine
 {
     public InlineDiff? BuildParagraphDiff(ParagraphBlock? oldBlock, ParagraphBlock? newBlock, ComparisonOptions options)
     {
-        var oldTokens = oldBlock is null
+        List<TextToken> oldTokens = oldBlock is null
             ? []
             : Tokenize(oldBlock, options);
-        var newTokens = newBlock is null
+        List<TextToken> newTokens = newBlock is null
             ? []
             : Tokenize(newBlock, options);
 
@@ -63,6 +63,22 @@ public sealed class TextDiffEngine
         return result;
     }
 
+    public static IReadOnlyList<DiffToken> BuildNeutralTokens(ParagraphBlock block)
+    {
+        var tokens = Tokenize(block, new ComparisonOptions());
+        return tokens.Select(token => new DiffToken
+        {
+            Text = token.DisplayText,
+            Kind = DiffTokenKind.Equal,
+            IsObject = token.IsObject,
+            ObjectKind = token.Object?.Kind,
+            ObjectLabel = token.Object?.DisplayLabel,
+            ObjectDetail = token.Object?.Detail,
+            Images = token.Object?.Images.ToList() ?? [],
+            Format = token.Format
+        }).ToList();
+    }
+
     private static InlineDiff? BuildDiff(List<TextToken> oldTokens, List<TextToken> newTokens, ComparisonOptions options)
     {
         for (var i = 0; i < oldTokens.Count; i++)
@@ -82,6 +98,8 @@ public sealed class TextDiffEngine
         var formattingChangedNew = new bool[newTokens.Count];
         var objectChangedOld = new bool[oldTokens.Count];
         var objectChangedNew = new bool[newTokens.Count];
+        var objectSizeChangedOld = new bool[oldTokens.Count];
+        var objectSizeChangedNew = new bool[newTokens.Count];
 
         var operations = MyersDiff.Diff(
             oldUnits.Select(u => u.Key).ToList(),
@@ -100,13 +118,23 @@ public sealed class TextDiffEngine
 
                 if (oldToken.IsObject && newToken.IsObject)
                 {
-                    var compareObject = ShouldCompareObject(oldToken.Object!, options);
-                    if (compareObject && !string.Equals(oldToken.Object!.Hash, newToken.Object!.Hash, StringComparison.Ordinal))
+                    var oldObject = oldToken.Object!;
+                    var newObject = newToken.Object!;
+                    var compareObject = ShouldCompareObject(oldObject, options);
+                    var contentChanged = !string.Equals(oldObject.Hash, newObject.Hash, StringComparison.Ordinal);
+                    var sizeChanged = oldObject.Kind == InlineObjectKind.Image
+                                      && !string.Equals(oldObject.SizeSignature, newObject.SizeSignature, StringComparison.Ordinal);
+                    if (compareObject && (contentChanged || sizeChanged))
                     {
                         oldStatus[oldTokenIndex] = DiffTokenKind.ObjectChanged;
                         newStatus[newTokenIndex] = DiffTokenKind.ObjectChanged;
                         objectChangedOld[oldTokenIndex] = true;
                         objectChangedNew[newTokenIndex] = true;
+                        if (sizeChanged)
+                        {
+                            objectSizeChangedOld[oldTokenIndex] = true;
+                            objectSizeChangedNew[newTokenIndex] = true;
+                        }
                     }
                 }
 
@@ -148,8 +176,8 @@ public sealed class TextDiffEngine
         {
             HasChanges = true,
             FormattingChanged = formattingChangedOld.Any(v => v) || formattingChangedNew.Any(v => v),
-            OldTokens = BuildOutputTokens(oldTokens, oldStatus, formattingChangedOld, objectChangedOld),
-            NewTokens = BuildOutputTokens(newTokens, newStatus, formattingChangedNew, objectChangedNew),
+            OldTokens = BuildOutputTokens(oldTokens, oldStatus, formattingChangedOld, objectChangedOld, objectSizeChangedOld),
+            NewTokens = BuildOutputTokens(newTokens, newStatus, formattingChangedNew, objectChangedNew, objectSizeChangedNew),
             AddedCharacters = newTokens.Where((t, i) => newStatus[i] == DiffTokenKind.Inserted).Sum(t => Math.Max(1, t.DisplayText.Length)),
             RemovedCharacters = oldTokens.Where((t, i) => oldStatus[i] == DiffTokenKind.Deleted).Sum(t => Math.Max(1, t.DisplayText.Length))
         };
@@ -168,7 +196,8 @@ public sealed class TextDiffEngine
         List<TextToken> tokens,
         DiffTokenKind[] status,
         bool[] formattingChanged,
-        bool[] objectChanged)
+        bool[] objectChanged,
+        bool[] objectSizeChanged)
     {
         var output = new List<DiffToken>(tokens.Count);
         for (var i = 0; i < tokens.Count; i++)
@@ -184,6 +213,9 @@ public sealed class TextDiffEngine
                 IsObject = token.IsObject,
                 ObjectKind = token.Object?.Kind,
                 ObjectLabel = token.Object?.DisplayLabel,
+                ObjectDetail = token.Object?.Detail,
+                Images = token.Object?.Images.ToList() ?? [],
+                ObjectSizeChanged = objectSizeChanged[i],
                 Format = token.Format,
                 FormatChanged = formattingChanged[i]
             });

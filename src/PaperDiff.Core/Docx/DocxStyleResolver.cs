@@ -15,6 +15,7 @@ internal sealed class ParagraphStyleInfo
     public string ParagraphSignature { get; init; } = "";
     public TextFormat DefaultRunFormat { get; init; } = TextFormat.Default;
     public bool IsListItem { get; init; }
+    public string TextAlignment { get; init; } = "Left";
 }
 
 internal sealed class DocxStyleResolver
@@ -60,6 +61,7 @@ internal sealed class DocxStyleResolver
         var outline = ResolveOutlineLevel(paragraphProperties, chain, styleId, name);
         var signature = BuildParagraphSignature(paragraphProperties, chain, styleId);
         var format = ResolveRunFormatCore(null, chain, null, paragraphProperties);
+        var alignment = ResolveParagraphAlignment(paragraphProperties, chain);
 
         var numPr = paragraphProperties?.NumberingProperties;
         var isList = numPr?.NumberingId?.Val?.Value is not null
@@ -72,7 +74,8 @@ internal sealed class DocxStyleResolver
             OutlineLevel = outline,
             ParagraphSignature = signature,
             DefaultRunFormat = format,
-            IsListItem = isList
+            IsListItem = isList,
+            TextAlignment = alignment
         };
     }
 
@@ -157,6 +160,35 @@ internal sealed class DocxStyleResolver
         }
 
         return 0;
+    }
+
+    private string ResolveParagraphAlignment(ParagraphProperties? properties, List<Style> chain)
+    {
+        var direct = properties?.Justification?.Val;
+        if (direct is not null)
+            return NormalizeAlignment(direct.Value.ToString());
+
+        foreach (var style in chain)
+        {
+            var value = style.StyleParagraphProperties?.Justification?.Val;
+            if (value is not null)
+                return NormalizeAlignment(value.Value.ToString());
+        }
+
+        var defaultValue = _docDefaultParagraphProperties?
+            .GetFirstChild<Justification>()?.Val;
+        return defaultValue is null ? "Left" : NormalizeAlignment(defaultValue.Value.ToString());
+    }
+
+    private static string NormalizeAlignment(string? value)
+    {
+        return (value ?? "").ToLowerInvariant() switch
+        {
+            "center" => "Center",
+            "right" or "end" => "Right",
+            "both" or "distribute" or "thaidistribute" => "Justify",
+            _ => "Left"
+        };
     }
 
     private string BuildParagraphSignature(ParagraphProperties? properties, List<Style> chain, string? styleId)

@@ -67,12 +67,10 @@
                     </Grid.Style>
                     <controls:TableDiffPaneView DataContext="{Binding Table}" />
                 </Grid>
-                <controls:DiffTextView Tokens="{Binding Tokens}"
-                                       PlainText="{Binding PlainText}"
-                                       EmptyText="（空段落）"
-                                       IsDeletedSide="{Binding IsDeletedContent}">
-                    <controls:DiffTextView.Style>
-                        <Style TargetType="{x:Type controls:DiffTextView}">
+                <controls:PaperParagraphView MaxImageWidth="560"
+                                             Paragraph="{Binding Paragraph}">
+                    <controls:PaperParagraphView.Style>
+                        <Style TargetType="{x:Type controls:PaperParagraphView}">
                             <Setter Property="Visibility" Value="Visible" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding HasTable}" Value="True">
@@ -81,16 +79,16 @@
                                 <DataTrigger Binding="{Binding IsMissing}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding IsHeading}" Value="True">
-                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                <DataTrigger Binding="{Binding HasParagraph}" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </controls:DiffTextView.Style>
-                </controls:DiffTextView>
+                    </controls:PaperParagraphView.Style>
+                </controls:PaperParagraphView>
                 <TextBlock Text="（无对应段落）"
                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextMuted}" FontStyle="Italic" FontSize="12"
+                           Foreground="{DynamicResource TextMuted}" FontStyle="Italic" FontSize="11"
                            Visibility="{Binding IsMissing, Converter={StaticResource BoolToVisibility}}" />
             </Grid>
         </DataTemplate>
@@ -349,7 +347,7 @@
             <Border Grid.Column="1" Background="{DynamicResource Border}" />
 
             <!-- Diff area -->
-            <Grid Grid.Column="2" Background="{DynamicResource Surface}">
+            <Grid Grid.Column="2" Background="{DynamicResource ReaderBackground}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="44" />
                     <RowDefinition Height="Auto" />
@@ -362,23 +360,23 @@
                         BorderThickness="0,0,0,1">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="44" />
+                            <ColumnDefinition Width="34" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="26" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="34" />
                             <ColumnDefinition Width="28" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="30" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="14,0"
+                        <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="42,0,14,0"
                                    Text="{Binding OldFileName}" FontWeight="SemiBold" FontSize="12"
                                    TextTrimming="CharacterEllipsis" />
                         <TextBlock Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center"
                                    Text="Δ" FontSize="10" Foreground="{DynamicResource TextMuted}" />
-                        <TextBlock Grid.Column="3" VerticalAlignment="Center" Margin="14,0"
+                        <TextBlock Grid.Column="3" VerticalAlignment="Center" Margin="42,0,14,0"
                                    Text="{Binding NewFileName}" FontWeight="SemiBold" FontSize="12"
                                    TextTrimming="CharacterEllipsis" />
                         <TextBlock Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Right"
-                                   Text="审查" FontSize="10" Foreground="{DynamicResource TextMuted}" Margin="0,0,9,0" />
+                                   Text="审查" FontSize="10" Foreground="{DynamicResource TextMuted}" Margin="0,0,8,0" />
                     </Grid>
                 </Border>
 
@@ -418,15 +416,21 @@
                                 <Button Content="›" Command="{Binding NextChangeCommand}" Style="{StaticResource IconButton}"
                                         ToolTip="下一处差异 (F3)" Width="30" />
                                 <Border Background="{DynamicResource SurfaceAlt}" CornerRadius="6" Padding="9,4"
-                                        Margin="7,0,12,0" VerticalAlignment="Center">
+                                        Margin="7,0,10,0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding CurrentChangeLabel}" FontSize="11"
                                                Foreground="{DynamicResource TextSecondary}" />
                                 </Border>
-                                <CheckBox Content="仅显示变化" IsChecked="{Binding OnlyChanges, Mode=TwoWay}"
-                                          VerticalAlignment="Center" Margin="0,0,12,0" FontSize="12" />
-                                <ComboBox Width="112" ItemsSource="{Binding ContextOptions}" DisplayMemberPath="Name"
+                                <TextBlock Text="显示" FontSize="11" Foreground="{DynamicResource TextMuted}"
+                                           VerticalAlignment="Center" Margin="0,0,5,0" />
+                                <ComboBox Width="142" ItemsSource="{Binding DisplayModes}"
+                                          SelectedItem="{Binding SelectedDisplayMode, Mode=TwoWay}"
+                                          DisplayMemberPath="Name"
+                                          ToolTip="在全文、仅变化、变化+上下文三种阅读模式之间切换" />
+                                <ComboBox Width="124" Margin="7,0,0,0" ItemsSource="{Binding ContextOptions}"
                                           SelectedItem="{Binding SelectedContextOption, Mode=TwoWay}"
-                                          ToolTip="仅显示变化时，额外保留的上下文段落数" />
+                                          DisplayMemberPath="Name"
+                                          IsEnabled="{Binding IsContextMode}"
+                                          ToolTip="变化+上下文模式下，保留变化前后各多少段" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Orientation="Horizontal">
                                 <Button Content="A−" Command="{Binding DecreaseFontCommand}" Style="{StaticResource SubtleButton}"
@@ -495,33 +499,35 @@
                     <ListBox x:Name="DiffList" ItemsSource="{Binding VisibleRows}"
                              SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
                              SelectionChanged="DiffList_SelectionChanged"
-                             Background="{DynamicResource Surface}" BorderThickness="0"
+                             Background="{DynamicResource ReaderBackground}" BorderThickness="0"
                              FontSize="{Binding DiffFontSize}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingPanel.ScrollUnit="Pixel">
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:DiffRowViewModel}">
-                                <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1"
-                                        ToolTip="{Binding ToolTipText}" Background="{DynamicResource Surface}">
+                                <Border BorderThickness="0" ToolTip="{Binding ToolTipText}"
+                                        Background="Transparent">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="44" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="28" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="44" />
                                             <ColumnDefinition Width="30" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="24" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="30" />
+                                            <ColumnDefinition Width="26" />
                                         </Grid.ColumnDefinitions>
 
-                                        <TextBlock Grid.Column="0" Text="{Binding OldLineNumber}" FontSize="10"
+                                        <TextBlock Grid.Column="0" Text="{Binding OldLineNumber}" FontSize="9"
                                                    Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Right"
-                                                   Margin="0,11,8,0" />
+                                                   Margin="0,12,5,0" />
 
-                                        <Border Grid.Column="1" Padding="14,10" BorderBrush="{DynamicResource Border}"
-                                                BorderThickness="0,0,1,0">
+                                        <!-- Old paper page -->
+                                        <Border Grid.Column="1" Margin="7,0,3,0"
+                                                BorderBrush="{DynamicResource PageBorder}"
+                                                BorderThickness="1,0,1,0">
                                             <Border.Style>
                                                 <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="{DynamicResource Surface}" />
+                                                    <Setter Property="Background" Value="{DynamicResource PageBackground}" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding OldSide.IsMissing}" Value="True">
                                                             <Setter Property="Background" Value="{DynamicResource Hatch}" />
@@ -535,26 +541,30 @@
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <ContentControl Content="{Binding OldSide}"
-                                                            ContentTemplate="{StaticResource DiffSideTemplate}" />
+                                            <Grid Margin="30,7,30,7">
+                                                <ContentControl Content="{Binding OldSide}"
+                                                                ContentTemplate="{StaticResource DiffSideTemplate}" />
+                                            </Grid>
                                         </Border>
 
                                         <Grid Grid.Column="2">
                                             <Border Width="3" Background="{Binding RailBrush}" HorizontalAlignment="Center" />
-                                            <Border Background="{DynamicResource Surface}" CornerRadius="3"
+                                            <Border Background="{DynamicResource ReaderBackground}" CornerRadius="3"
                                                     Padding="3,0" HorizontalAlignment="Center" VerticalAlignment="Top"
-                                                    Margin="0,8,0,0"
+                                                    Margin="0,9,0,0"
                                                     Visibility="{Binding IsChanged, Converter={StaticResource BoolToVisibility}}">
-                                                <TextBlock Text="{Binding ChangeGlyph}" FontSize="11" FontWeight="Bold"
+                                                <TextBlock Text="{Binding ChangeGlyph}" FontSize="10" FontWeight="Bold"
                                                            Foreground="{Binding RailBrush}" HorizontalAlignment="Center" />
                                             </Border>
                                         </Grid>
 
-                                        <Border Grid.Column="3" Padding="14,10" BorderBrush="{DynamicResource Border}"
-                                                BorderThickness="0,0,0,0">
+                                        <!-- New paper page -->
+                                        <Border Grid.Column="3" Margin="3,0,7,0"
+                                                BorderBrush="{DynamicResource PageBorder}"
+                                                BorderThickness="1,0,1,0">
                                             <Border.Style>
                                                 <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="{DynamicResource Surface}" />
+                                                    <Setter Property="Background" Value="{DynamicResource PageBackground}" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding NewSide.IsMissing}" Value="True">
                                                             <Setter Property="Background" Value="{DynamicResource Hatch}" />
@@ -568,20 +578,22 @@
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <ContentControl Content="{Binding NewSide}"
-                                                            ContentTemplate="{StaticResource DiffSideTemplate}" />
+                                            <Grid Margin="30,7,30,7">
+                                                <ContentControl Content="{Binding NewSide}"
+                                                                ContentTemplate="{StaticResource DiffSideTemplate}" />
+                                            </Grid>
                                         </Border>
 
-                                        <TextBlock Grid.Column="4" Text="{Binding NewLineNumber}" FontSize="10"
-                                                   Foreground="{DynamicResource TextMuted}" Margin="8,11,0,0" />
+                                        <TextBlock Grid.Column="4" Text="{Binding NewLineNumber}" FontSize="9"
+                                                   Foreground="{DynamicResource TextMuted}" Margin="5,12,0,0" />
 
                                         <CheckBox Grid.Column="5" IsChecked="{Binding IsReviewed, Mode=TwoWay}"
-                                                  VerticalAlignment="Top" Margin="0,9,0,0" Width="16"
+                                                  VerticalAlignment="Top" Margin="0,10,0,0" Width="16"
                                                   ToolTip="标记此差异为已审查"
                                                   Visibility="{Binding IsChanged, Converter={StaticResource BoolToVisibility}}" />
 
-                                        <Border Grid.ColumnSpan="6" IsHitTestVisible="False" Margin="1"
-                                                BorderThickness="2" CornerRadius="3" Panel.ZIndex="5">
+                                        <Border Grid.ColumnSpan="6" IsHitTestVisible="False" Margin="2"
+                                                BorderThickness="2" CornerRadius="2" Panel.ZIndex="5">
                                             <Border.Style>
                                                 <Style TargetType="Border">
                                                     <Setter Property="BorderBrush" Value="Transparent" />
@@ -698,7 +710,7 @@
                                Foreground="{DynamicResource TextMuted}" Margin="0,0,14,0" />
                     <TextBlock Text="只读 · 本地 · 无网络" FontSize="10"
                                Foreground="{DynamicResource TextMuted}" Margin="0,0,12,0" />
-                    <TextBlock Text="v0.1.0" FontSize="10" Foreground="{DynamicResource TextMuted}" />
+                    <TextBlock Text="v0.2.0" FontSize="10" Foreground="{DynamicResource TextMuted}" />
                 </StackPanel>
             </Grid>
         </Border>

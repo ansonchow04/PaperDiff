@@ -36,7 +36,7 @@ catch (Exception ex)
 static int PrintUsage()
 {
     Console.WriteLine("""
-PaperDiff CLI 0.1.0 — 离线 DOCX 对比引擎
+PaperDiff CLI 0.2.0 — 离线 DOCX 对比引擎
 
 用法:
   PaperDiff.Cli inspect <file.docx>

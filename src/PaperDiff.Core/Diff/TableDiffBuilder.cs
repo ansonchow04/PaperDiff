@@ -193,7 +193,7 @@ public sealed class TableDiffBuilder
     }
 
     private static string ObjectSignature(TableCellModel cell)
-        => string.Join("|", cell.Objects.Select(o => $"{o.Kind}:{o.Hash}"));
+        => string.Join("|", cell.Objects.Select(o => $"{o.Kind}:{o.Hash}:{o.SizeSignature}"));
 
     private static string FieldSignature(TableCellModel cell)
         => string.Join("|", cell.Fields.Select(f => $"{f.Kind}:{f.Hash}"));

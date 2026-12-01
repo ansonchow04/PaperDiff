@@ -6,7 +6,7 @@
 ┌─────────────────────────────────────────────────────────────┐
 │ PaperDiff.App (WPF, net10.0-windows)                        │
 │  MainWindow.xaml + MainViewModel + DiffRowViewModel         │
-│  DiffTextView（token 渲染） / TableDiffPaneView（表格）      │
+│  PaperParagraphView（文本/图片） / TableDiffPaneView（表格） │
 │  ThemeManager / Dialog 调用 / 拖放 / 快捷键                  │
 └──────────────────────────────┬──────────────────────────────┘
                                │ 引用（只消费 DiffResult）
@@ -149,8 +149,12 @@ GUI 不直接访问 Open XML，不持有源文件流；它只拿到不可变的 
 
 ### 6.2 渲染
 
-- `DiffTextView` 是自绘 TextBlock：把 `DiffToken` 转成 `Run`，设置背景/前景/删除线/上下标/粗斜体。
-- 表格用 `TableDiffPaneView`：行号 + `UniformGrid` 单元格；旧/新侧分别着色。
+- 阅读区使用灰色 `ReaderBackground` + 左右两栏 `PageBackground` 纸张；正文固定左右页边距，列表行之间无垂直间隙，因此页面在视觉上连续。
+- `PaperParagraphView` 是自绘 ContentControl：把 `DiffToken` 转成 `Run`，设置背景/前景/删除线/上下标/粗斜体、字号和段落对齐；没有图片数据时不创建图片控件。
+- 图片以 `InlineImageViewModel` 延迟解码，按 DOCX EMU 尺寸和正文可用宽度缩放；卡片角标提示新增/删除/替换/尺寸变化/移动。
+- 公式、图表、文本框、OLE、外链/损坏图片渲染为带 `⚠` 的明确占位卡片，而非静默丢弃。
+- 表格用 `TableDiffPaneView` 的代码构建 `Grid`：按 `tblGrid` 列宽、`gridSpan`、`vMerge` 设置行列跨度；宽表放在水平 `ScrollViewer` 中滚动；旧/新侧分别着色。
+- “全文 / 仅变化 / 变化+上下文”只改变 `VisibleRows` 的筛选，不改变底层 DiffResult；三种模式共享同一个 ListBox，因此同步滚动、差异导航和章节导航保持有效。
 - 主题资源全部用 `DynamicResource`；切换主题时重建行 ViewModel，确保自绘 token 颜色刷新。
 - 目录/修改列表/审查进度在左侧固定面板。
 

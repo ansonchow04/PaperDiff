@@ -82,6 +82,13 @@ public sealed class BlockAligner
     {
         var prefix = block is TableBlock ? "T:" : "P:";
         var text = block.AlignmentText;
+        if (block is ParagraphBlock paragraph
+            && paragraph.Objects.Count > 0
+            && string.IsNullOrWhiteSpace(paragraph.Text.Replace("\uFFFC", "")))
+        {
+            var objects = string.Join("|", paragraph.Objects.Select(obj => obj.ComparisonSignature));
+            return $"{prefix}{text}||{objects}";
+        }
         return prefix + (string.IsNullOrWhiteSpace(text) ? "\u0000EMPTY" : text);
     }
 

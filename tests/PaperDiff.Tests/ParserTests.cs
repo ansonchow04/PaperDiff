@@ -22,6 +22,17 @@ public sealed class ParserTests
         Assert.Contains(document.Paragraphs, p => p.Category == ParagraphCategory.Reference);
         Assert.Single(document.Tables);
         Assert.Equal(1, document.Statistics.Images);
+        var image = Assert.Single(document.Paragraphs.SelectMany(p => p.Objects),
+            o => o.Kind == InlineObjectKind.Image);
+        var imageData = Assert.Single(image.Images);
+        Assert.True(imageData.Bytes.Length > 0);
+        Assert.Equal("image/png", imageData.ContentType);
+        Assert.True(imageData.DisplayWidthPx > 0);
+        Assert.True(imageData.DisplayHeightPx > 0);
+        var table = Assert.Single(document.Tables);
+        Assert.Equal(3, table.Columns.Count);
+        Assert.Equal(3, table.Rows.Count);
+        Assert.All(table.Columns, column => Assert.True(column.WidthTwips > 0));
         Assert.Equal(1, document.Statistics.Equations);
         Assert.Equal(1, document.Statistics.Footnotes);
         Assert.Equal(2, document.Statistics.Fields);

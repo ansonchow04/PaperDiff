@@ -1,4 +1,6 @@
-﻿[CmdletBinding()]
+# Keep this file ASCII-only. Windows PowerShell 5.1 reads BOM-less UTF-8 as ANSI
+# and can corrupt non-ASCII string literals into parse errors.
+[CmdletBinding()]
 param(
     [switch]$SkipTests,
     [switch]$SkipCli,
@@ -14,7 +16,7 @@ function Resolve-Dotnet {
     if (Test-Path $local) { return $local }
     $command = Get-Command dotnet -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
-    throw '未找到 .NET SDK。请安装 .NET 10 SDK，或把 SDK 解压到本仓库 .dotnet/ 目录。'
+    throw 'No .NET SDK found. Install .NET 10 SDK or extract it to the repository .dotnet/ directory.'
 }
 
 $dotnet = Resolve-Dotnet
@@ -27,21 +29,21 @@ $env:DOTNET_NOLOGO = '1'
 if (-not (Test-Path 'tests\TestData\paper_old.docx')) {
     $python = Get-Command python -ErrorAction SilentlyContinue
     if (-not $python) {
-        throw '缺少测试夹具，且未找到 Python。请先运行 tests/generate_test_data.py 或安装 Python。'
+        throw 'Test fixtures are missing and Python was not found. Run tests/generate_test_data.py first.'
     }
-    Write-Host '生成测试夹具...'
+    Write-Host 'Generating test fixtures...'
     & $python.Source 'tests\generate_test_data.py'
-    if ($LASTEXITCODE -ne 0) { throw '测试夹具生成失败。' }
+    if ($LASTEXITCODE -ne 0) { throw 'Test fixture generation failed.' }
 }
 
-Write-Host '还原解决方案...'
+Write-Host 'Restoring solution...'
 & $dotnet restore PaperDiff.slnx
-if ($LASTEXITCODE -ne 0) { throw 'restore 失败。' }
+if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
 
 if (-not $SkipTests) {
-    Write-Host '运行自动化测试...'
+    Write-Host 'Running automated tests...'
     & $dotnet test tests\PaperDiff.Tests\PaperDiff.Tests.csproj -c Release --no-restore
-    if ($LASTEXITCODE -ne 0) { throw '测试失败，停止发布。' }
+    if ($LASTEXITCODE -ne 0) { throw 'Tests failed; publishing aborted.' }
 }
 
 $dist = Join-Path $root 'dist'
@@ -51,7 +53,7 @@ if (Test-Path $appOut) { Remove-Item $appOut -Recurse -Force }
 if ((Test-Path $cliOut) -and -not $SkipCli) { Remove-Item $cliOut -Recurse -Force }
 New-Item -ItemType Directory -Force $appOut | Out-Null
 
-Write-Host '发布 PaperDiff 便携单文件...'
+Write-Host 'Publishing portable single-file PaperDiff...'
 & $dotnet publish 'src\PaperDiff.App\PaperDiff.App.csproj' `
     -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true `
@@ -60,7 +62,7 @@ Write-Host '发布 PaperDiff 便携单文件...'
     -p:PublishReadyToRun=false `
     -p:DebugType=None -p:DebugSymbols=false `
     -o $appOut
-if ($LASTEXITCODE -ne 0) { throw 'PaperDiff 发布失败。' }
+if ($LASTEXITCODE -ne 0) { throw 'PaperDiff publish failed.' }
 
 Get-ChildItem $appOut -Filter '*.pdb' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
 Copy-Item 'README.md' $appOut -Force
@@ -73,7 +75,7 @@ Copy-Item 'docs\*.md' $docsOut -Force
 Copy-Item 'docs\screenshots\*.png' (Join-Path $docsOut 'screenshots') -Force
 
 if (-not $SkipCli) {
-    Write-Host '发布 CLI...'
+    Write-Host 'Publishing CLI...'
     New-Item -ItemType Directory -Force $cliOut | Out-Null
     & $dotnet publish 'src\PaperDiff.Cli\PaperDiff.Cli.csproj' `
         -c Release -r win-x64 --self-contained true `
@@ -83,7 +85,7 @@ if (-not $SkipCli) {
         -p:PublishReadyToRun=false `
         -p:DebugType=None -p:DebugSymbols=false `
         -o $cliOut
-    if ($LASTEXITCODE -ne 0) { throw 'CLI 发布失败。' }
+    if ($LASTEXITCODE -ne 0) { throw 'CLI publish failed.' }
     Get-ChildItem $cliOut -Filter '*.pdb' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
     Copy-Item 'README.md' $cliOut -Force
     Copy-Item 'LICENSE' $cliOut -Force
@@ -91,18 +93,18 @@ if (-not $SkipCli) {
 }
 
 if (-not $NoZip) {
-    $zip = Join-Path $dist 'PaperDiff-0.1.0-win-x64.zip'
+    $zip = Join-Path $dist 'PaperDiff-0.2.0-win-x64.zip'
     if (Test-Path $zip) { Remove-Item $zip -Force }
-    Write-Host '创建便携 zip...'
+    Write-Host 'Creating portable zip...'
     Compress-Archive -Path (Join-Path $appOut '*') -DestinationPath $zip -CompressionLevel Optimal
 }
 
 Write-Host ''
-Write-Host '构建完成：'
+Write-Host 'Build completed:'
 Get-ChildItem $appOut | Select-Object Name, Length | Format-Table -AutoSize
 if (Test-Path $cliOut) {
     Get-ChildItem $cliOut | Select-Object Name, Length | Format-Table -AutoSize
 }
 if (-not $NoZip) {
-    Get-Item (Join-Path $dist 'PaperDiff-0.1.0-win-x64.zip') | Select-Object FullName, Length | Format-List
+    Get-Item (Join-Path $dist 'PaperDiff-0.2.0-win-x64.zip') | Select-Object FullName, Length | Format-List
 }

@@ -136,6 +136,9 @@ public sealed class DiffToken
     public bool IsObject { get; set; }
     public InlineObjectKind? ObjectKind { get; set; }
     public string? ObjectLabel { get; set; }
+    public string? ObjectDetail { get; set; }
+    public List<InlineImageData> Images { get; set; } = [];
+    public bool ObjectSizeChanged { get; set; }
     public TextFormat Format { get; set; } = TextFormat.Default;
     public bool Bold => Format.Bold;
     public bool Italic => Format.Italic;
@@ -145,6 +148,7 @@ public sealed class DiffToken
     public bool IsSubscript => Format.IsSubscript;
     public string? Color => Format.Color;
     public bool IsWhitespace => string.IsNullOrWhiteSpace(Text);
+    public bool HasImages => Images.Count > 0;
 }
 
 public sealed class TableDiff
